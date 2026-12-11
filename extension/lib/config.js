@@ -22,7 +22,7 @@ const FIELDS = [
     ['glass', 'enabled', true, bool],
     ['glass', 'blur', 70, int(0, 200)],
     ['glass', 'darkness', 20, int(0, 100)],
-    ['glass', 'cover_color', 60, int(0, 100)],
+    ['glass', 'cover_color', 100, int(0, 100)],
     ['glass', 'corner_radius', 32, int(0, 200)],
     ['text', 'font', 'SF Pro Display, Inter, Adwaita Sans, Sans', font],
     ['text', 'size', 32, int(6, 200)],

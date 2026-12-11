@@ -3,9 +3,9 @@
 Shows time-synced lyrics for the song playing in the Spotify desktop app, on
 your desktop behind your windows. Clicks pass straight through it.
 
-The card is frosted glass: your wallpaper, blurred and tinted with the colors of
-the album cover. Words light up as they are sung, and lines soften the further
-they are from the current one.
+The card is frosted glass, with the album cover blurred behind the lyrics. Words
+light up as they are sung, and lines soften the further they are from the
+current one.
 
 It is a GNOME Shell extension, because on Wayland only the shell itself can
 draw on the desktop layer. Built for GNOME 50 (Ubuntu 26.04).
@@ -25,7 +25,8 @@ Edit `~/.config/desktop-lyrics/config.ini` (created at the first login).
 Changes apply when you save. The file explains each setting. Some to try:
 
 - `anchor`: where the card sits, such as `bottom-right`
-- `blur`, `darkness`, `cover_color`: the look of the glass
+- `cover_color`: `100` for the album cover as background, `0` for your wallpaper
+- `blur`, `darkness`: the look of the glass
 - `enabled = false` under `[glass]`: only the text, without a card
 - `glow_speed`: how fast words light up in songs without word timings
 - `word_glow = false`: light up whole lines instead of words
