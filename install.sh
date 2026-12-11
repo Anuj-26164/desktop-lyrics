@@ -16,6 +16,7 @@ if [ "${1:-}" = --remove ]; then
 fi
 
 command -v gnome-shell >/dev/null || { echo "This needs the GNOME desktop." >&2; exit 1; }
+glib-compile-schemas --strict --dry-run "$src/schemas"
 
 # If the settings were never edited, replace them with the new defaults.
 config=${XDG_CONFIG_HOME:-$HOME/.config}/desktop-lyrics/config.ini
@@ -30,6 +31,7 @@ fi
 rm -rf "$dest"
 mkdir -p "$dest"
 cp -r "$src/." "$dest/"
+glib-compile-schemas --strict "$dest/schemas"
 
 # `gnome-extensions enable` refuses extensions the running shell has not seen
 # yet, so add it to the enabled list directly. GNOME then starts it at login.

@@ -3,5 +3,6 @@
   "name": "Desktop Lyrics",
   "description": "Shows time-synced lyrics for the song playing in Spotify, on the desktop behind your windows.",
   "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.desktop-lyrics",
   "version-name": "1.0"
 }

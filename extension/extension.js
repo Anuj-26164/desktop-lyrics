@@ -1,38 +1,66 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ConfigFile} from './lib/config.js';
 import {CoverSource} from './lib/covers.js';
 import {addSweeps, lineAt, parseLrc, parseWordTimed, spreadPlain} from './lib/lrc.js';
 import {LyricsSource} from './lib/lyrics.js';
+import {LyricsOverlay} from './lib/overlay.js';
+import {LyricsPanel} from './lib/panel.js';
 import {Spotify} from './lib/spotify.js';
 import {LyricsView} from './lib/view.js';
 
 const RETRY_SECONDS = 30;
+const OVERLAY_SHORTCUT = 'show-lyrics';
 
 export default class DesktopLyrics extends Extension {
     enable() {
+        const shortcuts = this.getSettings();
         this._lines = [];
-        this._config = new ConfigFile(`${this.path}/config.ini`, () => {
-            this._view.setConfig(this._config.values);
-            // The glow speed may have changed.
-            if (this._current)
-                this._show(...this._current);
-            this._refresh();
+        this._config = new ConfigFile(`${this.path}/config.ini`, () => this._updateConfig());
+        this._displayConfig = this._config.values;
+        this._view = new LyricsView(this._displayConfig, () => this._position);
+        this._overlay = new LyricsOverlay();
+        this._panel = new LyricsPanel(this.uuid, {
+            adjustTiming: change => {
+                try {
+                    this._config.set('offset_ms', change);
+                } catch (e) {
+                    Main.notifyError('Could not save lyric timing', e.message);
+                }
+            },
+            refresh: () => {
+                const track = this._spotify.track;
+                if (track)
+                    this._load(track, true);
+            },
+            openPreferences: () => this.openPreferences(),
         });
-        this._view = new LyricsView(this._config.values, () => this._position);
+        this._panel.setOffset(this._displayConfig.offset_ms);
         this._source = new LyricsSource();
         this._covers = new CoverSource();
         this._spotify = new Spotify({
             onTrack: track => this._load(track),
             onCover: url => this._loadCover(url),
             onClock: () => this._refresh(),
+            onConnection: connected => this._panel.setConnected(connected),
         });
+        Main.wm.addKeybinding(OVERLAY_SHORTCUT, shortcuts, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            Shell.ActionMode.NORMAL, () => {
+                if (this._lines.length) {
+                    this._overlay.show(this._lines, lineAt(this._lines, this._position),
+                        this._config.values.monitor);
+                }
+            });
     }
 
     disable() {
+        Main.wm.removeKeybinding(OVERLAY_SHORTCUT);
         this._cancelLoad();
         this._loadingCover?.cancel();
         this._loadingCover = null;
@@ -41,10 +69,26 @@ export default class DesktopLyrics extends Extension {
         this._source.destroy();
         this._covers.destroy();
         this._view.destroy();
+        this._overlay.destroy();
+        this._panel.destroy();
         this._config.destroy();
+        this._overlay = this._panel = this._displayConfig = null;
         this._spotify = this._source = this._covers = this._view = this._config = null;
         this._lines = [];
         this._current = null;
+    }
+
+    _updateConfig() {
+        const previous = this._displayConfig;
+        const config = this._displayConfig = this._config.values;
+        this._panel.setOffset(config.offset_ms);
+        // Timing and pause changes do not require laying out the card again.
+        if (Object.keys(config).some(key =>
+            key !== 'offset_ms' && key !== 'when_paused' && config[key] !== previous[key]))
+            this._view.setConfig(config);
+        if (this._current && config.glow_speed !== previous.glow_speed)
+            this._show(...this._current);
+        this._refresh();
     }
 
     _cancelLoad() {
@@ -55,11 +99,13 @@ export default class DesktopLyrics extends Extension {
         this._retryTimer = 0;
     }
 
-    async _load(track) {
+    async _load(track, refresh = false) {
         this._cancelLoad();
+        this._overlay.hide();
         // Fade out; the old song stays in place until the new one is ready.
         this._lines = [];
         this._current = null;
+        this._panel.setLyricsStatus(track ? 'Looking up lyrics…' : 'Lyrics unavailable', false);
         this._refresh();
         if (!track)
             return;
@@ -67,14 +113,15 @@ export default class DesktopLyrics extends Extension {
         const cancellable = this._loading = new Gio.Cancellable();
         let lyrics;
         try {
-            lyrics = await this._source.find(track, cancellable);
+            lyrics = await this._source.find(track, cancellable, refresh);
         } catch (e) {
             if (cancellable.is_cancelled())
                 return;
             console.warn(`Desktop Lyrics: lookup failed, trying again soon: ${e.message}`);
+            this._panel.setLyricsStatus('Lyrics lookup failed. Retrying…', true);
             this._retryTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, RETRY_SECONDS, () => {
                 this._retryTimer = 0;
-                this._load(track);
+                this._load(track, refresh);
                 return GLib.SOURCE_REMOVE;
             });
             return;
@@ -85,10 +132,11 @@ export default class DesktopLyrics extends Extension {
 
         const words = parseWordTimed(lyrics?.words);
         const timed = words.length ? words : parseLrc(lyrics?.synced);
-        if (timed.length)
-            this._show(track, timed, true);
-        else
-            this._show(track, spreadPlain(lyrics?.plain, track.duration), false);
+        const synced = timed.length > 0;
+        const lines = synced ? timed : spreadPlain(lyrics?.plain, track.duration);
+        this._panel.setLyricsStatus(lines.length ? (synced ? 'Synced lyrics' : 'Untimed lyrics') :
+            'Lyrics unavailable', true);
+        this._show(track, lines, synced);
     }
 
     _show(track, lines, synced) {
@@ -145,6 +193,7 @@ export default class DesktopLyrics extends Extension {
         const index = lineAt(this._lines, position);
         this._view.setIndex(index);
         this._view.setPlaying(clock.playing);
+        this._overlay.update(this._lines, index, this._config.values.monitor);
 
         const next = this._lines[index + 1];
         if (clock.playing && next) {

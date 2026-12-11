@@ -21,10 +21,25 @@ To remove it: `./install.sh --remove`
 
 Run `./install.sh` again after changing the code, and log out and back in.
 
+## Panel menu and shortcut
+
+Open **Desktop Lyrics** from the music icon in the GNOME top bar. The menu shows
+whether Spotify is connected and whether lyrics are synced, untimed, or
+unavailable. **Lyric timing** shifts lyrics 100 ms earlier or later for all songs,
+or resets the shift to zero. **Refresh lyrics** asks LRCLIB for fresh results for
+the current track.
+
+Press **Super+Shift+L** to show the current and next lyric lines above your
+windows for six seconds on the configured monitor. Clicks pass through the
+overlay, and pressing the shortcut again restarts the timer.
+
 ## Settings
 
-Edit `~/.config/desktop-lyrics/config.ini` (created at the first login).
-Changes apply when you save. The file explains each setting. Some to try:
+Choose **Preferences** in the panel menu to change the card position, monitor,
+font size, background blur, or pause behavior. Changes apply immediately.
+
+For all settings, edit `~/.config/desktop-lyrics/config.ini` (created at the first
+login). Changes apply when you save. The file explains each setting. Some to try:
 
 - `anchor`: where the card sits, such as `bottom-right`
 - `cover_color`: `100` for the album cover as background, `0` for your wallpaper

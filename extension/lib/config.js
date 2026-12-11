@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-const ANCHORS = ['top-left', 'top', 'top-right', 'left', 'center', 'right',
+export const ANCHORS = ['top-left', 'top', 'top-right', 'left', 'center', 'right',
     'bottom-left', 'bottom', 'bottom-right'];
 
 // [section, key, default, validator]. A bad or missing value falls back to the default.
@@ -71,9 +71,15 @@ export class ConfigFile {
         const dir = GLib.build_filenamev([GLib.get_user_config_dir(), 'desktop-lyrics']);
         GLib.mkdir_with_parents(dir, 0o755);
         this._file = Gio.File.new_for_path(GLib.build_filenamev([dir, 'config.ini']));
+        this._onChange = onChange;
         if (!this._file.query_exists(null)) {
-            Gio.File.new_for_path(templatePath)
-                .copy(this._file, Gio.FileCopyFlags.TARGET_DEFAULT_PERMS, null, null);
+            try {
+                Gio.File.new_for_path(templatePath)
+                    .copy(this._file, Gio.FileCopyFlags.TARGET_DEFAULT_PERMS, null, null);
+            } catch (e) {
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+                    throw e;
+            }
         }
 
         this.values = this._load();
@@ -84,11 +90,49 @@ export class ConfigFile {
                 GLib.source_remove(this._timer);
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
                 this._timer = 0;
-                this.values = this._load();
-                onChange();
+                this._update(this._load());
                 return GLib.SOURCE_REMOVE;
             });
         });
+    }
+
+    /** Edit one setting against the latest file, preserving comments and other settings. */
+    set(key, change) {
+        const [section, , , validate] = FIELDS.find(([, name]) => name === key);
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const [, bytes, etag] = this._file.load_contents(null);
+            const file = new GLib.KeyFile();
+            file.load_from_bytes(new GLib.Bytes(bytes),
+                GLib.KeyFileFlags.KEEP_COMMENTS | GLib.KeyFileFlags.KEEP_TRANSLATIONS);
+            const current = parseConfig(new TextDecoder().decode(bytes));
+            const value = validate(String(typeof change === 'function' ? change(current[key]) : change));
+            if (value === undefined)
+                throw new Error(`Invalid value for ${key}`);
+            if (value === current[key]) {
+                this._update(current);
+                return;
+            }
+
+            file.set_value(section, key, String(value));
+            const [data] = file.to_data();
+            try {
+                this._file.replace_contents(new TextEncoder().encode(data), etag, false,
+                    Gio.FileCreateFlags.NONE, null);
+            } catch (e) {
+                if (attempt < 2 && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG))
+                    continue;
+                throw e;
+            }
+            this._update({...current, [key]: value});
+            return;
+        }
+    }
+
+    _update(values) {
+        if (Object.keys(values).some(key => this.values[key] !== values[key])) {
+            this.values = values;
+            this._onChange();
+        }
     }
 
     _load() {

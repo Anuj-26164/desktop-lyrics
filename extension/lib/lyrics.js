@@ -26,13 +26,16 @@ export class LyricsSource {
      * `words` is an LRCLIB lyricsfile, `synced` is LRC text.
      * Throws on network errors, which are not cached.
      */
-    async find(track, cancellable) {
-        const cached = await this._readCache(track, cancellable);
-        if (cached)
-            return cached.lyrics;
+    async find(track, cancellable, refresh = false) {
+        if (!refresh) {
+            const cached = await this._readCache(track, cancellable);
+            if (cached)
+                return cached.lyrics;
+        }
 
         const lyrics = await this._lookup(track, cancellable);
-        await this._writeCache(track, lyrics);
+        if (!cancellable.is_cancelled())
+            await this._writeCache(track, lyrics, cancellable);
         return lyrics;
     }
 
@@ -111,16 +114,17 @@ export class LyricsSource {
         }
     }
 
-    async _writeCache(track, lyrics) {
+    async _writeCache(track, lyrics, cancellable) {
         const entry = JSON.stringify({
             version: CACHE_VERSION, title: track.title, artist: track.artist, savedAt: Date.now() / 1000, lyrics,
         });
         try {
             await this._cacheFile(track).replace_contents_bytes_async(
                 new GLib.Bytes(new TextEncoder().encode(entry)), null, false,
-                Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+                Gio.FileCreateFlags.REPLACE_DESTINATION, cancellable);
         } catch (e) {
-            console.warn(`Desktop Lyrics: cannot save lyrics: ${e.message}`);
+            if (!cancellable.is_cancelled())
+                console.warn(`Desktop Lyrics: cannot save lyrics: ${e.message}`);
         }
     }
 

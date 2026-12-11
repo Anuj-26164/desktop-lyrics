@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.desktop-lyrics" path="/org/gnome/shell/extensions/desktop-lyrics/">
+    <key name="show-lyrics" type="as">
+      <default>['&lt;Super&gt;&lt;Shift&gt;l']</default>
+      <summary>Show lyrics above windows</summary>
+    </key>
+  </schema>
+</schemalist>

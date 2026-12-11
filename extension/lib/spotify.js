@@ -13,9 +13,10 @@ const SYNC_SECONDS = 5;
  * Follows the Spotify desktop app over D-Bus.
  * Calls onTrack(track | null) when the song changes, onCover(url | null) when
  * its album cover does, and onClock() whenever play/pause or the position changes.
+ * Calls onConnection(connected) when Spotify appears or disappears.
  */
 export class Spotify {
-    constructor({onTrack, onCover, onClock}) {
+    constructor({onTrack, onCover, onClock, onConnection}) {
         this._onTrack = onTrack;
         this._onCover = onCover;
         this._onClock = onClock;
@@ -37,7 +38,13 @@ export class Spotify {
                 }),
         ];
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, NAME, Gio.BusNameWatcherFlags.NONE,
-            () => this._attach(), () => this._detach());
+            () => {
+                this._attach();
+                onConnection(true);
+            }, () => {
+                this._detach();
+                onConnection(false);
+            });
     }
 
     _reset() {
