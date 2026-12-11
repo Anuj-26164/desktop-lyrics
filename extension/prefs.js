@@ -1,4 +1,5 @@
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
@@ -56,7 +57,11 @@ export default class DesktopLyricsPreferences extends ExtensionPreferences {
         choice(placement, 'anchor', 'Card position', ANCHORS,
             ['Top left', 'Top center', 'Top right', 'Center left', 'Center', 'Center right',
                 'Bottom left', 'Bottom center', 'Bottom right']);
-        const monitors = Array.from({length: 17}, (_, i) => i);
+        // The monitors connected now, plus the saved one if it is not.
+        const saved = config.values.monitor;
+        const count = Math.max(Gdk.Display.get_default()?.get_monitors().get_n_items() ?? 1,
+            Number.isInteger(saved) ? saved + 1 : 0);
+        const monitors = Array.from({length: count}, (_, i) => i);
         choice(placement, 'monitor', 'Monitor', ['primary', ...monitors],
             ['Primary monitor', ...monitors.map(i => `Monitor ${i}`)]);
 

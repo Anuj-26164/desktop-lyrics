@@ -77,6 +77,11 @@ export class LyricsView {
         this._rebuild();
     }
 
+    /** The album cover's file URI, or null. */
+    get cover() {
+        return this._cover;
+    }
+
     /** Set the album cover from a file URI, or null for none. */
     setCover(uri) {
         if (uri === this._cover)

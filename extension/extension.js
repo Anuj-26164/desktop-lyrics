@@ -25,7 +25,7 @@ export default class DesktopLyrics extends Extension {
         this._config = new ConfigFile(`${this.path}/config.ini`, () => this._updateConfig());
         this._displayConfig = this._config.values;
         this._view = new LyricsView(this._displayConfig, () => this._position);
-        this._overlay = new LyricsOverlay();
+        this._overlay = new LyricsOverlay(() => this._config.values, () => this._view.cover);
         this._panel = new LyricsPanel(this.uuid, {
             adjustTiming: change => {
                 try {
@@ -53,8 +53,7 @@ export default class DesktopLyrics extends Extension {
         Main.wm.addKeybinding(OVERLAY_SHORTCUT, shortcuts, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL, () => {
                 if (this._lines.length) {
-                    this._overlay.show(this._lines, lineAt(this._lines, this._position),
-                        this._config.values.monitor);
+                    this._overlay.show(this._lines, lineAt(this._lines, this._position));
                 }
             });
     }
@@ -193,7 +192,7 @@ export default class DesktopLyrics extends Extension {
         const index = lineAt(this._lines, position);
         this._view.setIndex(index);
         this._view.setPlaying(clock.playing);
-        this._overlay.update(this._lines, index, this._config.values.monitor);
+        this._overlay.update(this._lines, index);
 
         const next = this._lines[index + 1];
         if (clock.playing && next) {
