@@ -1,0 +1,130 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Soup from 'gi://Soup?version=3.0';
+
+import {cleanTitle, pickBest} from './lrc.js';
+
+Gio._promisify(Soup.Session.prototype, 'send_and_read_async', 'send_and_read_finish');
+Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
+Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
+
+const API = 'https://lrclib.net/api';
+// Raise when the saved format changes, so that old entries are looked up again.
+const CACHE_VERSION = 2;
+const NOT_FOUND_TTL = 7 * 24 * 3600; // Look again after a week: lyrics get added.
+
+/** Finds lyrics on LRCLIB and keeps every answer on disk. */
+export class LyricsSource {
+    constructor() {
+        this._session = new Soup.Session({timeout: 15, user_agent: 'desktop-lyrics/1.0'});
+        this._dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'desktop-lyrics']);
+        GLib.mkdir_with_parents(this._dir, 0o755);
+    }
+
+    /**
+     * Resolves to {words, synced, plain, instrumental}, or null if there are none.
+     * `words` is an LRCLIB lyricsfile, `synced` is LRC text.
+     * Throws on network errors, which are not cached.
+     */
+    async find(track, cancellable) {
+        const cached = await this._readCache(track, cancellable);
+        if (cached)
+            return cached.lyrics;
+
+        const lyrics = await this._lookup(track, cancellable);
+        await this._writeCache(track, lyrics);
+        return lyrics;
+    }
+
+    async _lookup({title, artist, album, duration}, cancellable) {
+        const exact = await this._get('get', {
+            track_name: title,
+            artist_name: artist,
+            album_name: album,
+            duration: `${Math.round(duration)}`,
+        }, cancellable);
+        if (exact?.instrumental)
+            return {words: null, synced: null, plain: null, instrumental: true};
+        const found = exact && {
+            words: exact.hasWordSync ? exact.lyricsfile : null,
+            synced: exact.syncedLyrics,
+            plain: exact.plainLyrics,
+            instrumental: false,
+        };
+        if (found?.words)
+            return found;
+
+        // Another entry for the same song may have word timings.
+        let best = null;
+        try {
+            const results = await this._get('search', {
+                track_name: cleanTitle(title),
+                artist_name: artist,
+            }, cancellable);
+            best = pickBest(Array.isArray(results) ? results : [], duration);
+        } catch (e) {
+            if (!found?.synced || cancellable.is_cancelled())
+                throw e;
+        }
+        if (best?.words)
+            return best;
+        if (found?.synced)
+            return found;
+        if (best?.synced)
+            return best;
+        return found?.plain ? found : best;
+    }
+
+    async _get(endpoint, params, cancellable) {
+        const query = Object.entries(params)
+            .filter(([, value]) => value)
+            .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+            .join('&');
+        const message = Soup.Message.new('GET', `${API}/${endpoint}?${query}`);
+        const bytes = await this._session.send_and_read_async(
+            message, GLib.PRIORITY_DEFAULT, cancellable);
+        if (message.status_code === 404)
+            return null;
+        if (message.status_code !== 200)
+            throw new Error(`LRCLIB answered HTTP ${message.status_code}`);
+        return JSON.parse(new TextDecoder().decode(bytes.get_data()));
+    }
+
+    _cacheFile({title, artist, album, duration}) {
+        const key = JSON.stringify([title, artist, album, Math.round(duration)]);
+        const name = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, key, -1);
+        return Gio.File.new_for_path(GLib.build_filenamev([this._dir, `${name}.json`]));
+    }
+
+    async _readCache(track, cancellable) {
+        try {
+            const [bytes] = await this._cacheFile(track).load_contents_async(cancellable);
+            const entry = JSON.parse(new TextDecoder().decode(bytes));
+            if (entry.version !== CACHE_VERSION)
+                return null;
+            const age = Date.now() / 1000 - entry.savedAt;
+            return entry.lyrics || age < NOT_FOUND_TTL ? entry : null;
+        } catch (e) {
+            if (e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                throw e;
+            return null; // Not cached yet, or the file is damaged.
+        }
+    }
+
+    async _writeCache(track, lyrics) {
+        const entry = JSON.stringify({
+            version: CACHE_VERSION, title: track.title, artist: track.artist, savedAt: Date.now() / 1000, lyrics,
+        });
+        try {
+            await this._cacheFile(track).replace_contents_bytes_async(
+                new GLib.Bytes(new TextEncoder().encode(entry)), null, false,
+                Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+        } catch (e) {
+            console.warn(`Desktop Lyrics: cannot save lyrics: ${e.message}`);
+        }
+    }
+
+    destroy() {
+        this._session.abort();
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "uuid": "desktop-lyrics@local",
+  "name": "Desktop Lyrics",
+  "description": "Shows time-synced lyrics for the song playing in Spotify, on the desktop behind your windows.",
+  "shell-version": ["50"],
+  "version-name": "1.0"
+}
