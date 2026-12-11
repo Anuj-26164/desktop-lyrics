@@ -1,5 +1,7 @@
 # Desktop Lyrics
 
+![Lyrics for "Here" by Alessia Cara on a frosted glass card, with the words lit up as far as they have been sung](docs/demo.jpg)
+
 Shows time-synced lyrics for the song playing in the Spotify desktop app, on
 your desktop behind your windows. Clicks pass straight through it.
 
@@ -58,3 +60,8 @@ Updating with `./install.sh` keeps your settings if you have edited them.
 
 `tests/fake_spotify.py` stands in for Spotify on D-Bus, for trying the
 extension without playing music (quit Spotify first).
+
+## License
+
+[MIT](LICENSE). This covers the code. Lyrics, album covers and the music belong to
+their owners. Not affiliated with Spotify, Apple or LRCLIB.
