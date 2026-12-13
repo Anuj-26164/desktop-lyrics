@@ -26,8 +26,8 @@ Run `./install.sh` again after changing the code, and log out and back in.
 Open **Desktop Lyrics** from the music icon in the GNOME top bar. The menu shows
 whether Spotify is connected and whether lyrics are synced, untimed, or
 unavailable. **Lyric timing** shifts lyrics 100 ms earlier or later for all songs,
-or resets the shift to zero. **Refresh lyrics** asks LRCLIB for fresh results for
-the current track.
+or resets the shift to zero. **Refresh lyrics** looks up fresh lyrics for the
+current track.
 
 Press **Super+Shift+L** to show the current and next lyric lines above your
 windows on the configured monitor until the current song ends. The overlay
@@ -56,6 +56,10 @@ Updating with `./install.sh` keeps your settings if you have edited them.
 - The song, play/pause and position come from Spotify over D-Bus. No login.
 - Lyrics come from [LRCLIB](https://lrclib.net). It is sent the song's title,
   artist, album and length. Answers are kept in `~/.cache/desktop-lyrics`.
+- If LRCLIB is down or has nothing for a song, untimed lyrics come from
+  [lyrics.ovh](https://lyrics.ovh) instead, which is sent the artist and title.
+  The panel menu then says *Untimed lyrics from lyrics.ovh*. LRCLIB is asked
+  again after six hours, or when you choose **Refresh lyrics**.
 - Some songs have a time for every word, and the light follows those. For the
   rest it moves at a fixed speed from the start of each line.
 - Album covers are downloaded from the address Spotify gives, and kept for

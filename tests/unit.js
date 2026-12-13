@@ -2,7 +2,7 @@
 import System from 'system';
 import {Clock} from '../extension/lib/clock.js';
 import {parseConfig} from '../extension/lib/config.js';
-import {addSweeps, cleanTitle, lineAt, parseLrc, parseWordTimed, pickBest, spreadPlain, sungAt} from '../extension/lib/lrc.js';
+import {addSweeps, cleanPlain, cleanTitle, lineAt, parseLrc, parseWordTimed, pickBest, spreadPlain, sungAt} from '../extension/lib/lrc.js';
 
 let failed = 0;
 function equal(name, actual, expected) {
@@ -20,6 +20,10 @@ equal('repeated lines', parseLrc('[00:05.00][00:01.00]x'), [{time: 1, text: 'x'}
 equal('offset tag', parseLrc('[offset:500]\n[00:02.00]x'), [{time: 1.5, text: 'x'}]);
 equal('no lyrics', [parseLrc(null), spreadPlain(null, 100)], [[], []]);
 equal('plain lyrics spread', spreadPlain('\na\nb\n', 100), [{time: 5, text: 'a'}, {time: 50, text: 'b'}]);
+
+equal('fallback lyrics tidied', cleanPlain('Paroles de la chanson Here par Alessia Cara\r\n[Intro]\r\na\r\n\r\n\n[Chorus]\nb\n[Verse 2]\nc\n'),
+    'a\n\nb\n\nc');
+equal('no fallback lyrics', [cleanPlain(null), cleanPlain('[Instrumental]\n')], ['', '']);
 
 const lines = [{time: 1}, {time: 5}, {time: 9}];
 equal('line lookup', [0, 1, 4.9, 5, 100].map(t => lineAt(lines, t)), [-1, 0, 0, 1, 2]);

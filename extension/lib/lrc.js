@@ -137,6 +137,20 @@ export function sungAt(sweep, position) {
 }
 
 /** Spread untimed lyrics evenly over the song so they scroll slowly. */
+/**
+ * Tidies plain lyrics from lyrics.ovh: drops credits and section headers such as
+ * [Chorus], and its French title line, and leaves one blank line between verses.
+ */
+export function cleanPlain(text) {
+    return (text ?? '').split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => !/^Paroles de la chanson .+ par .+$/i.test(line))
+        .map(line => /^\[[^\]]*\]$/.test(line) ? '' : line)
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
 export function spreadPlain(plain, duration) {
     const texts = (plain ?? '').split(/\r?\n/).map(t => t.trim());
     while (texts.length && !texts[0])

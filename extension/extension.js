@@ -129,8 +129,10 @@ export default class DesktopLyrics extends Extension {
         const timed = words.length ? words : parseLrc(lyrics?.synced);
         const synced = timed.length > 0;
         const lines = synced ? timed : spreadPlain(lyrics?.plain, track.duration);
-        this._panel.setLyricsStatus(lines.length ? (synced ? 'Synced lyrics' : 'Untimed lyrics') :
-            'Lyrics unavailable', true);
+        let status = lines.length ? (synced ? 'Synced lyrics' : 'Untimed lyrics') : 'Lyrics unavailable';
+        if (lines.length && lyrics.source)
+            status += ` from ${lyrics.source}`;
+        this._panel.setLyricsStatus(status, true);
         this._show(track, lines, synced);
     }
 

@@ -2,18 +2,22 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 
-import {cleanTitle, pickBest} from './lrc.js';
+import {cleanPlain, cleanTitle, pickBest} from './lrc.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async', 'send_and_read_finish');
 Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
 Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
 
 const API = 'https://lrclib.net/api';
+// Untimed lyrics only, for when LRCLIB is down or has nothing.
+const FALLBACK_API = 'https://api.lyrics.ovh/v1';
+const FALLBACK = 'lyrics.ovh';
 // Raise when the saved format changes, so that old entries are looked up again.
 const CACHE_VERSION = 2;
 const NOT_FOUND_TTL = 7 * 24 * 3600; // Look again after a week: lyrics get added.
+const FALLBACK_TTL = 6 * 3600; // Ask LRCLIB again soon: it may have timed lyrics.
 
-/** Finds lyrics on LRCLIB and keeps every answer on disk. */
+/** Finds lyrics on LRCLIB, or else lyrics.ovh, and keeps every answer on disk. */
 export class LyricsSource {
     constructor() {
         this._session = new Soup.Session({timeout: 15, user_agent: 'desktop-lyrics/1.0'});
@@ -22,9 +26,10 @@ export class LyricsSource {
     }
 
     /**
-     * Resolves to {words, synced, plain, instrumental}, or null if there are none.
-     * `words` is an LRCLIB lyricsfile, `synced` is LRC text.
-     * Throws on network errors, which are not cached.
+     * Resolves to {words, synced, plain, instrumental, source}, or null if there are none.
+     * `words` is an LRCLIB lyricsfile, `synced` is LRC text. `source` is 'lyrics.ovh'
+     * for lyrics from the fallback, otherwise absent.
+     * Throws on network errors, which are not cached, unless the fallback had lyrics.
      */
     async find(track, cancellable, refresh = false) {
         if (!refresh) {
@@ -39,7 +44,42 @@ export class LyricsSource {
         return lyrics;
     }
 
-    async _lookup({title, artist, album, duration}, cancellable) {
+    async _lookup(track, cancellable) {
+        let lyrics = null;
+        let failure = null;
+        try {
+            lyrics = await this._lookupLrclib(track, cancellable);
+        } catch (e) {
+            if (cancellable.is_cancelled())
+                throw e;
+            failure = e;
+        }
+        if (lyrics)
+            return lyrics;
+
+        let plain = null;
+        try {
+            plain = await this._lookupFallback(track, cancellable);
+        } catch (e) {
+            if (cancellable.is_cancelled())
+                throw e;
+            console.warn(`Desktop Lyrics: ${FALLBACK} lookup failed: ${e.message}`);
+        }
+        if (plain)
+            return {words: null, synced: null, plain, instrumental: false, source: FALLBACK};
+        // Only LRCLIB's own "none" is worth remembering; a failure is tried again.
+        if (failure)
+            throw failure;
+        return null;
+    }
+
+    async _lookupFallback({title, artist}, cancellable) {
+        const path = [artist, cleanTitle(title)].map(encodeURIComponent).join('/');
+        const answer = await this._getJson(`${FALLBACK_API}/${path}`, cancellable);
+        return cleanPlain(answer?.lyrics) || null;
+    }
+
+    async _lookupLrclib({title, artist, album, duration}, cancellable) {
         const exact = await this._get('get', {
             track_name: title,
             artist_name: artist,
@@ -83,13 +123,18 @@ export class LyricsSource {
             .filter(([, value]) => value)
             .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
             .join('&');
-        const message = Soup.Message.new('GET', `${API}/${endpoint}?${query}`);
+        return this._getJson(`${API}/${endpoint}?${query}`, cancellable);
+    }
+
+    /** The JSON at `url`, or null for a 404. */
+    async _getJson(url, cancellable) {
+        const message = Soup.Message.new('GET', url);
         const bytes = await this._session.send_and_read_async(
             message, GLib.PRIORITY_DEFAULT, cancellable);
         if (message.status_code === 404)
             return null;
         if (message.status_code !== 200)
-            throw new Error(`LRCLIB answered HTTP ${message.status_code}`);
+            throw new Error(`${message.get_uri().get_host()} answered HTTP ${message.status_code}`);
         return JSON.parse(new TextDecoder().decode(bytes.get_data()));
     }
 
@@ -106,6 +151,8 @@ export class LyricsSource {
             if (entry.version !== CACHE_VERSION)
                 return null;
             const age = Date.now() / 1000 - entry.savedAt;
+            if (entry.lyrics?.source === FALLBACK)
+                return age < FALLBACK_TTL ? entry : null;
             return entry.lyrics || age < NOT_FOUND_TTL ? entry : null;
         } catch (e) {
             if (e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
