@@ -35,8 +35,11 @@ const FRAME_MS = 16;
  *   └ area > column    the lines, scrolled to the current one
  */
 export class LyricsView {
-    /** `getPosition` returns the current song position in seconds. */
-    constructor(config, getPosition) {
+    /**
+     * `getPosition` returns the current song position in seconds. With
+     * `aboveWindows` the card goes above the windows instead of on the desktop.
+     */
+    constructor(config, getPosition, {aboveWindows = false} = {}) {
         this._config = config;
         this._getPosition = getPosition;
         this._playing = false;
@@ -54,8 +57,11 @@ export class LyricsView {
             // Fade as one picture instead of each layer showing the one below.
             offscreen_redirect: Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY,
         });
-        // This group holds the wallpaper, below every window.
-        Main.layoutManager._backgroundGroup.add_child(this._root);
+        this._aboveWindows = aboveWindows;
+        if (aboveWindows)
+            Main.layoutManager.addTopChrome(this._root);
+        else // This group holds the wallpaper, below every window.
+            Main.layoutManager._backgroundGroup.add_child(this._root);
 
         this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._rebuild());
         this._workAreaId = global.display.connect('workareas-changed', () => this._rebuild());
@@ -90,13 +96,13 @@ export class LyricsView {
         this._showCover(true);
     }
 
-    /** Fade everything to an opacity from 0 to 255. */
-    fadeTo(opacity) {
-        if (opacity === this._targetOpacity)
+    /** Fade everything to an opacity from 0 to 255, then call `onComplete` if given. */
+    fadeTo(opacity, onComplete) {
+        if (opacity === this._targetOpacity && !onComplete)
             return;
         this._targetOpacity = opacity;
         this._root.remove_transition('opacity');
-        this._root.ease({opacity, duration: 500, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._root.ease({opacity, duration: 500, mode: Clutter.AnimationMode.EASE_OUT_QUAD, onComplete});
     }
 
     setIndex(index) {
@@ -343,7 +349,9 @@ export class LyricsView {
         const area = new Clutter.Actor({x: x - bleed, y, width, height, clip_to_allocation: true});
         const fade = new EdgeFadeEffect();
         area.add_effect(fade);
-        fade.update(row * 0.35 / height, row * 1.3 / height);
+        // With no earlier lines, the fade stays above the current one.
+        const fadeTop = this._config.lines_before > 0 ? 0.35 : 0.15;
+        fade.update(row * fadeTop / height, row * 1.3 / height);
         this._column = new Clutter.Actor();
         area.add_child(this._column);
         this._card.add_child(area);
@@ -474,6 +482,8 @@ export class LyricsView {
         global.display.disconnect(this._workAreaId);
         St.ThemeContext.get_for_stage(global.stage).disconnect(this._scaleId);
         this._clear();
+        if (this._aboveWindows)
+            Main.layoutManager.removeChrome(this._root);
         this._root.destroy();
     }
 }

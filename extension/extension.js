@@ -25,7 +25,7 @@ export default class DesktopLyrics extends Extension {
         this._config = new ConfigFile(`${this.path}/config.ini`, () => this._updateConfig());
         this._displayConfig = this._config.values;
         this._view = new LyricsView(this._displayConfig, () => this._position);
-        this._overlay = new LyricsOverlay(() => this._config.values, () => this._view.cover,
+        this._overlay = new LyricsOverlay(this._displayConfig, () => this._position,
             () => this._refresh());
         this._panel = new LyricsPanel(this.uuid, {
             adjustTiming: change => {
@@ -80,8 +80,10 @@ export default class DesktopLyrics extends Extension {
         this._panel.setOffset(config.offset_ms);
         // Timing and pause changes do not require laying out the card again.
         if (Object.keys(config).some(key =>
-            key !== 'offset_ms' && key !== 'when_paused' && config[key] !== previous[key]))
+            key !== 'offset_ms' && key !== 'when_paused' && config[key] !== previous[key])) {
             this._view.setConfig(config);
+            this._overlay.setConfig(config);
+        }
         if (this._current && config.glow_speed !== previous.glow_speed)
             this._show(...this._current);
         this._refresh();
@@ -143,6 +145,7 @@ export default class DesktopLyrics extends Extension {
         this._current = [track, lines, synced];
         this._lines = synced ? addSweeps(lines, this._config.values.glow_speed) : lines;
         this._view.setSong(track, this._lines, synced);
+        this._overlay.setSong(track, this._lines, synced);
         this._refresh();
     }
 
@@ -156,8 +159,10 @@ export default class DesktopLyrics extends Extension {
             if (!cancellable.is_cancelled())
                 console.warn(`Desktop Lyrics: no album cover: ${e.message}`);
         }
-        if (!cancellable.is_cancelled())
+        if (!cancellable.is_cancelled()) {
             this._view.setCover(uri);
+            this._overlay.setCover(uri);
+        }
     }
 
     /** The shortcut: shows the overlay, or closes it if it is on screen. */
@@ -208,11 +213,11 @@ export default class DesktopLyrics extends Extension {
         if (stopped || remaining <= 0)
             this._overlay.hide();
         else if (showOverlay)
-            this._overlay.show(this._lines, index);
+            this._overlay.show(index, clock.playing);
         else if (justPaused)
             this._overlay.suspend();
         else if (clock.playing || this._overlay.visible)
-            this._overlay.update(this._lines, index);
+            this._overlay.update(index, clock.playing);
 
         const next = this._lines[index + 1];
         const nextUpdate = Math.min(next ? next.time - position : Infinity,
