@@ -25,7 +25,8 @@ export default class DesktopLyrics extends Extension {
         this._config = new ConfigFile(`${this.path}/config.ini`, () => this._updateConfig());
         this._displayConfig = this._config.values;
         this._view = new LyricsView(this._displayConfig, () => this._position);
-        this._overlay = new LyricsOverlay(() => this._config.values, () => this._view.cover);
+        this._overlay = new LyricsOverlay(() => this._config.values, () => this._view.cover,
+            () => this._refresh());
         this._panel = new LyricsPanel(this.uuid, {
             adjustTiming: change => {
                 try {
@@ -51,7 +52,7 @@ export default class DesktopLyrics extends Extension {
             onConnection: connected => this._panel.setConnected(connected),
         });
         Main.wm.addKeybinding(OVERLAY_SHORTCUT, shortcuts, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.NORMAL, () => this._refresh(true));
+            Shell.ActionMode.NORMAL, () => this._toggleOverlay());
     }
 
     disable() {
@@ -159,6 +160,14 @@ export default class DesktopLyrics extends Extension {
             this._view.setCover(uri);
     }
 
+    /** The shortcut: shows the overlay, or closes it if it is on screen. */
+    _toggleOverlay() {
+        if (this._overlay.visible)
+            this._overlay.hide();
+        else
+            this._refresh(true);
+    }
+
     /** Song position in seconds, shifted by the user's offset. */
     get _position() {
         return (this._spotify?.clock.position ?? 0) + this._config.values.offset_ms / 1000;
@@ -192,13 +201,17 @@ export default class DesktopLyrics extends Extension {
         this._view.setPlaying(clock.playing);
         const duration = track?.duration ?? 0;
         const remaining = duration > 0 ? duration - clock.position : Infinity;
+        // Out of sight when the song is paused, back when it plays again, but
+        // the shortcut shows it while paused too.
+        const justPaused = this._wasPlaying && !clock.playing;
+        this._wasPlaying = clock.playing;
         if (stopped || remaining <= 0)
             this._overlay.hide();
-        else if (!clock.playing)
-            this._overlay.suspend();
         else if (showOverlay)
             this._overlay.show(this._lines, index);
-        else
+        else if (justPaused)
+            this._overlay.suspend();
+        else if (clock.playing || this._overlay.visible)
             this._overlay.update(this._lines, index);
 
         const next = this._lines[index + 1];

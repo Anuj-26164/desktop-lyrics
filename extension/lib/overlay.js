@@ -13,12 +13,17 @@ const MAX_WIDTH = 640;
  * Styled like the card on the desktop. Clicks go through it.
  */
 export class LyricsOverlay {
-    /** `getConfig` returns the settings, `getCover` the album cover's file URI or null. */
-    constructor(getConfig, getCover) {
+    /**
+     * `getConfig` returns the settings, `getCover` the album cover's file URI or null.
+     * `onChange` is called when the overlay should be drawn again: after the
+     * overview closes or the monitors change.
+     */
+    constructor(getConfig, getCover, onChange) {
         this._getConfig = getConfig;
         this._getCover = getCover;
         this._active = false;
         this._shown = false;
+        this._sizedFor = null; // [lines, monitor index] the card's size was worked out for.
 
         this._actor = new St.BoxLayout({
             reactive: false,
@@ -51,19 +56,39 @@ export class LyricsOverlay {
         this._next = label();
 
         Main.layoutManager.addTopChrome(this._actor);
-        this._overviewId = Main.overview.connect('showing', () => this.hide());
-        this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this.hide());
+        // Out of the way in the overview, and back after it.
+        this._overviewIds = [
+            Main.overview.connect('showing', () => this.suspend()),
+            Main.overview.connect('hidden', () => onChange()),
+        ];
+        this._monitorsId = Main.layoutManager.connect('monitors-changed', () => {
+            this._sizedFor = null;
+            onChange();
+        });
     }
 
+    /** Whether it is on, even if out of sight for now. */
+    get active() {
+        return this._active;
+    }
+
+    /** Whether it is on screen, or fading in. */
+    get visible() {
+        return this._shown;
+    }
+
+    /** Turns it on and shows it. */
     show(lines, index) {
         this._active = true;
+        this._sizedFor = null;
         this._styleText();
         this._showCover();
         this.update(lines, index);
     }
 
+    /** If it is on, shows the given line, fading back in if it was out of sight. */
     update(lines, index) {
-        if (!this._active)
+        if (!this._active || Main.overview.visible)
             return;
 
         const {layoutManager} = Main;
@@ -71,35 +96,52 @@ export class LyricsOverlay {
         if (!target)
             return;
 
-        let current = lines[index]?.text ?? '';
-        const nextIndex = lines.findIndex(({text}, i) => i > index && text.trim());
-        const next = lines[nextIndex]?.text ?? '';
-        if (!current && !next)
-            current = lines.findLast(({text}) => text.trim())?.text ?? '';
-
-        this._current.text = current;
-        this._current.visible = Boolean(current);
-        this._next.text = next;
-        this._next.visible = Boolean(next);
         this._actor.show();
-
-        const work = layoutManager.getWorkAreaForMonitor(target.index);
-        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const margin = Math.min(30 * scale, Math.floor(Math.min(work.width, work.height) / 4));
-        // As wide as the text needs, up to a limit.
-        this._actor.set_size(-1, -1);
-        const [, natural] = this._actor.get_preferred_width(-1);
-        const width = Math.min(Math.ceil(natural), MAX_WIDTH * scale, work.width - margin * 2);
-        const [, naturalHeight] = this._actor.get_preferred_height(width);
-        const height = Math.min(Math.ceil(naturalHeight), work.height - margin * 2);
-        this._actor.set_size(width, height);
-        this._actor.set_position(
-            Math.round(work.x + (work.width - width) / 2),
-            work.y + work.height - height - margin);
+        if (this._sizedFor?.[0] !== lines || this._sizedFor[1] !== target.index)
+            this._fit(lines, target.index);
+        this._setTexts(...textsAt(lines, index));
         if (!this._shown) {
             this._shown = true;
             this._fade(255);
         }
+    }
+
+    /**
+     * Sizes the card for the longest lines of the whole song, so it keeps still
+     * from line to line, and puts it at the bottom of the work area.
+     */
+    _fit(lines, monitor) {
+        const work = Main.layoutManager.getWorkAreaForMonitor(monitor);
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const margin = Math.min(30 * scale, Math.floor(Math.min(work.width, work.height) / 4));
+        this._actor.set_size(-1, -1);
+
+        const pairs = [-1, ...lines.keys()].map(index => textsAt(lines, index));
+        let width = 0;
+        for (const pair of pairs) {
+            this._setTexts(...pair);
+            width = Math.max(width, this._actor.get_preferred_width(-1)[1]);
+        }
+        width = Math.min(Math.ceil(width), MAX_WIDTH * scale, work.width - margin * 2);
+        let height = 0;
+        for (const pair of pairs) {
+            this._setTexts(...pair);
+            height = Math.max(height, this._actor.get_preferred_height(width)[1]);
+        }
+        height = Math.min(Math.ceil(height), work.height - margin * 2);
+
+        this._actor.set_size(width, height);
+        this._actor.set_position(
+            Math.round(work.x + (work.width - width) / 2),
+            work.y + work.height - height - margin);
+        this._sizedFor = [lines, monitor];
+    }
+
+    _setTexts(current, next) {
+        this._current.text = current;
+        this._current.visible = Boolean(current);
+        this._next.text = next;
+        this._next.visible = Boolean(next);
     }
 
     _styleText() {
@@ -121,32 +163,43 @@ export class LyricsOverlay {
     }
 
     _fade(opacity, onComplete) {
-        this._actor.remove_transition('opacity');
         this._actor.ease({
             opacity, duration: FADE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD, onComplete,
         });
     }
 
-    get active() {
-        return this._active;
-    }
-
+    /** Turns it off. */
     hide() {
         this._active = false;
         this.suspend();
     }
 
+    /** Takes it out of sight but leaves it on, so that update() brings it back. */
     suspend() {
-        if (this._shown) {
-            this._shown = false;
-            this._fade(0, () => this._actor.hide());
-        }
+        if (!this._shown)
+            return;
+        this._shown = false;
+        this._fade(0, () => {
+            if (!this._shown)
+                this._actor.hide();
+        });
     }
 
     destroy() {
-        Main.overview.disconnect(this._overviewId);
+        for (const id of this._overviewIds)
+            Main.overview.disconnect(id);
         Main.layoutManager.disconnect(this._monitorsId);
         Main.layoutManager.removeChrome(this._actor);
         this._actor.destroy();
     }
+}
+
+/** The line at `index` and the next line with words. */
+function textsAt(lines, index) {
+    let current = lines[index]?.text ?? '';
+    const next = lines.find(({text}, i) => i > index && text.trim())?.text ?? '';
+    // After the last line, keep showing it rather than an empty card.
+    if (!current.trim() && !next)
+        current = lines.findLast(({text}) => text.trim())?.text ?? '';
+    return [current, next];
 }

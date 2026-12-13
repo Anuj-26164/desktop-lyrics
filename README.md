@@ -30,8 +30,10 @@ or resets the shift to zero. **Refresh lyrics** looks up fresh lyrics for the
 current track.
 
 Press **Super+Shift+L** to show the current and next lyric lines above your
-windows on the configured monitor until the current song ends. The overlay
-hides while playback is paused. Clicks pass through the overlay.
+windows on the configured monitor until the current song ends. Press it again
+to close them. The overlay steps aside when you pause or open the overview and
+comes back when the song plays again; pressing the shortcut while paused shows
+it anyway. Clicks pass through the overlay.
 
 ## Settings
 
