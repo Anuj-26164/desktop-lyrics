@@ -30,8 +30,8 @@ or resets the shift to zero. **Refresh lyrics** asks LRCLIB for fresh results fo
 the current track.
 
 Press **Super+Shift+L** to show the current and next lyric lines above your
-windows for six seconds on the configured monitor. Clicks pass through the
-overlay, and pressing the shortcut again restarts the timer.
+windows on the configured monitor until the current song ends. The overlay
+hides while playback is paused. Clicks pass through the overlay.
 
 ## Settings
 

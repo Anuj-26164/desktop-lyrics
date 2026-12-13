@@ -49,6 +49,7 @@ export class Spotify {
 
     _reset() {
         this.track = null;
+        this.stopped = false;
         this._cover = null;
         this.clock = new Clock(() => GLib.get_monotonic_time() / 1e6);
     }
@@ -107,8 +108,11 @@ export class Spotify {
 
     _update(properties) {
         const {Metadata, PlaybackStatus} = properties;
-        if (PlaybackStatus)
-            this.clock.setPlaying(PlaybackStatus.deepUnpack() === 'Playing');
+        if (PlaybackStatus) {
+            const status = PlaybackStatus.deepUnpack();
+            this.stopped = status === 'Stopped';
+            this.clock.setPlaying(status === 'Playing');
+        }
 
         if (Metadata) {
             const metadata = Metadata.recursiveUnpack();

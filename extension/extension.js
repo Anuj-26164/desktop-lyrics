@@ -51,11 +51,7 @@ export default class DesktopLyrics extends Extension {
             onConnection: connected => this._panel.setConnected(connected),
         });
         Main.wm.addKeybinding(OVERLAY_SHORTCUT, shortcuts, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.NORMAL, () => {
-                if (this._lines.length) {
-                    this._overlay.show(this._lines, lineAt(this._lines, this._position));
-                }
-            });
+            Shell.ActionMode.NORMAL, () => this._refresh(true));
     }
 
     disable() {
@@ -173,13 +169,13 @@ export default class DesktopLyrics extends Extension {
     }
 
     /** Show the right line now, then sleep until the next one is due. */
-    _refresh() {
+    _refresh(showOverlay = false) {
         this._clearLineTimer();
         // D-Bus can call back before the constructor in enable() has returned.
         if (!this._spotify)
             return;
 
-        const {clock} = this._spotify;
+        const {clock, track, stopped} = this._spotify;
         const {when_paused: whenPaused} = this._config.values;
         const pausedOpacity = {dim: 140, hide: 0, show: 255}[whenPaused];
         this._view.fadeTo(!this._lines.length ? 0 : clock.playing ? 255 : pausedOpacity);
@@ -192,11 +188,22 @@ export default class DesktopLyrics extends Extension {
         const index = lineAt(this._lines, position);
         this._view.setIndex(index);
         this._view.setPlaying(clock.playing);
-        this._overlay.update(this._lines, index);
+        const duration = track?.duration ?? 0;
+        const remaining = duration > 0 ? duration - clock.position : Infinity;
+        if (stopped || remaining <= 0)
+            this._overlay.hide();
+        else if (!clock.playing)
+            this._overlay.suspend();
+        else if (showOverlay)
+            this._overlay.show(this._lines, index);
+        else
+            this._overlay.update(this._lines, index);
 
         const next = this._lines[index + 1];
-        if (clock.playing && next) {
-            const wait = Math.max(10, Math.ceil((next.time - position) * 1000));
+        const nextUpdate = Math.min(next ? next.time - position : Infinity,
+            this._overlay.active ? remaining : Infinity);
+        if (clock.playing && Number.isFinite(nextUpdate)) {
+            const wait = Math.max(10, Math.ceil(nextUpdate * 1000));
             this._lineTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, wait, () => {
                 this._lineTimer = 0;
                 this._refresh();

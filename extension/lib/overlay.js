@@ -1,17 +1,15 @@
 import Clutter from 'gi://Clutter';
-import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const DISPLAY_SECONDS = 6;
 const FADE_MS = 220;
 const COVER_SIZE = 52;
 const MAX_WIDTH = 640;
 
 /**
- * The current and next line, shown above the windows for a few seconds.
+ * The current and next line, shown above the windows until the song ends.
  * Styled like the card on the desktop. Clicks go through it.
  */
 export class LyricsOverlay {
@@ -19,6 +17,8 @@ export class LyricsOverlay {
     constructor(getConfig, getCover) {
         this._getConfig = getConfig;
         this._getCover = getCover;
+        this._active = false;
+        this._shown = false;
 
         this._actor = new St.BoxLayout({
             reactive: false,
@@ -56,21 +56,14 @@ export class LyricsOverlay {
     }
 
     show(lines, index) {
-        this._clearTimer();
-        this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, DISPLAY_SECONDS * 1000, () => {
-            this._timer = 0;
-            this.hide();
-            return GLib.SOURCE_REMOVE;
-        });
+        this._active = true;
         this._styleText();
         this._showCover();
         this.update(lines, index);
-        if (this._actor.visible)
-            this._fade(255);
     }
 
     update(lines, index) {
-        if (!this._timer)
+        if (!this._active)
             return;
 
         const {layoutManager} = Main;
@@ -78,13 +71,11 @@ export class LyricsOverlay {
         if (!target)
             return;
 
-        const current = lines[index]?.text ?? '';
+        let current = lines[index]?.text ?? '';
         const nextIndex = lines.findIndex(({text}, i) => i > index && text.trim());
         const next = lines[nextIndex]?.text ?? '';
-        if (!current && !next) {
-            this.hide();
-            return;
-        }
+        if (!current && !next)
+            current = lines.findLast(({text}) => text.trim())?.text ?? '';
 
         this._current.text = current;
         this._current.visible = Boolean(current);
@@ -105,6 +96,10 @@ export class LyricsOverlay {
         this._actor.set_position(
             Math.round(work.x + (work.width - width) / 2),
             work.y + work.height - height - margin);
+        if (!this._shown) {
+            this._shown = true;
+            this._fade(255);
+        }
     }
 
     _styleText() {
@@ -132,20 +127,23 @@ export class LyricsOverlay {
         });
     }
 
-    _clearTimer() {
-        if (this._timer)
-            GLib.source_remove(this._timer);
-        this._timer = 0;
+    get active() {
+        return this._active;
     }
 
     hide() {
-        this._clearTimer();
-        if (this._actor.visible)
+        this._active = false;
+        this.suspend();
+    }
+
+    suspend() {
+        if (this._shown) {
+            this._shown = false;
             this._fade(0, () => this._actor.hide());
+        }
     }
 
     destroy() {
-        this._clearTimer();
         Main.overview.disconnect(this._overviewId);
         Main.layoutManager.disconnect(this._monitorsId);
         Main.layoutManager.removeChrome(this._actor);
